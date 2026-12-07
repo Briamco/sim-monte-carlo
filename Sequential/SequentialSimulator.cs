@@ -12,24 +12,27 @@ public sealed class SequentialSimulator
 
     public byte[] Run(SimulationConfig config, byte[] initialGrid)
     {
-        ArgumentNullException.ThrowIfNull(config);
-        ArgumentNullException.ThrowIfNull(initialGrid);
-
-        var cellCount = checked(config.Width * config.Height);
-        if (initialGrid.Length != cellCount)
-        {
-            throw new ArgumentException(
-                $"Grid length must be {cellCount} for the configured dimensions.",
-                nameof(initialGrid));
-        }
-
-        for (var i = 0; i < initialGrid.Length; i++)
-        {
-            if (initialGrid[i] > (byte)CellState.Fallecido)
-                throw new ArgumentException($"Grid contains an invalid cell state at index {i}.", nameof(initialGrid));
-        }
-
+        ValidateInput(config, initialGrid);
         return RunCore(config, initialGrid, null);
+    }
+
+    public (byte[] FinalGrid, IReadOnlyList<DailyMetrics> DailyMetrics) RunWithMetrics(
+        SimulationConfig config,
+        byte[] initialGrid)
+    {
+        ValidateInput(config, initialGrid);
+
+        var calculator = new MetricsCalculator();
+        var dailyMetrics = new List<DailyMetrics>
+        {
+            calculator.Calculate(initialGrid, day: 0)
+        };
+        var finalGrid = RunCore(config, initialGrid, (day, currentGrid, previousGrid) =>
+        {
+            dailyMetrics.Add(calculator.Calculate(currentGrid, previousGrid, day));
+        });
+
+        return (finalGrid, dailyMetrics);
     }
 
     public void RunSmallCase()
@@ -50,7 +53,7 @@ public sealed class SequentialSimulator
         PrintStateCounts(initialGrid);
         PrintGrid(initialGrid, config.Width, config.Height);
 
-        RunCore(config, initialGrid, (day, grid) =>
+        RunCore(config, initialGrid, (day, grid, _) =>
         {
             Console.WriteLine($"Dia {day}");
             PrintStateCounts(grid);
@@ -61,7 +64,7 @@ public sealed class SequentialSimulator
     private static byte[] RunCore(
         SimulationConfig config,
         byte[] initialGrid,
-        Action<int, byte[]>? onDayCompleted)
+        Action<int, byte[], byte[]>? onDayCompleted)
     {
         var width = config.Width;
         var height = config.Height;
@@ -108,10 +111,30 @@ public sealed class SequentialSimulator
             var previousGrid = currentGrid;
             currentGrid = nextGrid;
             nextGrid = previousGrid;
-            onDayCompleted?.Invoke(day + 1, currentGrid);
+            onDayCompleted?.Invoke(day + 1, currentGrid, nextGrid);
         }
 
         return currentGrid;
+    }
+
+    private static void ValidateInput(SimulationConfig config, byte[] initialGrid)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(initialGrid);
+
+        var cellCount = checked(config.Width * config.Height);
+        if (initialGrid.Length != cellCount)
+        {
+            throw new ArgumentException(
+                $"Grid length must be {cellCount} for the configured dimensions.",
+                nameof(initialGrid));
+        }
+
+        for (var i = 0; i < initialGrid.Length; i++)
+        {
+            if (initialGrid[i] > (byte)CellState.Fallecido)
+                throw new ArgumentException($"Grid contains an invalid cell state at index {i}.", nameof(initialGrid));
+        }
     }
 
     private static int CountInfectedNeighbors(

@@ -28,6 +28,59 @@ public sealed class BlockGridSimulator
         int blockCols = DefaultBlockCols,
         int? cores = null)
     {
+        return RunCore(config, initialGrid, blockRows, blockCols, cores, null);
+    }
+
+    public (byte[] FinalGrid, IReadOnlyList<DailyMetrics> DailyMetrics) RunWithMetrics(
+        SimulationConfig config,
+        byte[] initialGrid,
+        int blockRows = DefaultBlockRows,
+        int blockCols = DefaultBlockCols,
+        int? cores = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(initialGrid);
+
+        var reducer = new ParallelMetricsReducer();
+        var dailyMetrics = new List<DailyMetrics>
+        {
+            reducer.Calculate(
+                config,
+                initialGrid,
+                day: 0,
+                blockRows: blockRows,
+                blockCols: blockCols,
+                cores: cores)
+        };
+        var finalGrid = RunCore(
+            config,
+            initialGrid,
+            blockRows,
+            blockCols,
+            cores,
+            (day, currentGrid, previousGrid) =>
+            {
+                dailyMetrics.Add(reducer.Calculate(
+                    config,
+                    currentGrid,
+                    previousGrid,
+                    day,
+                    blockRows,
+                    blockCols,
+                    cores));
+            });
+
+        return (finalGrid, dailyMetrics);
+    }
+
+    private static byte[] RunCore(
+        SimulationConfig config,
+        byte[] initialGrid,
+        int blockRows,
+        int blockCols,
+        int? cores,
+        Action<int, byte[], byte[]>? onDayCompleted)
+    {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(initialGrid);
 
@@ -157,6 +210,7 @@ public sealed class BlockGridSimulator
             var previousGrid = currentGrid;
             currentGrid = nextGrid;
             nextGrid = previousGrid;
+            onDayCompleted?.Invoke(day + 1, currentGrid, nextGrid);
         }
 
         return currentGrid;
