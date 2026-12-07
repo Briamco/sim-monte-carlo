@@ -14,7 +14,7 @@ from matplotlib.patches import Patch
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SNAPSHOT_DIR = ROOT / "results" / "animation_snapshots"
-DEFAULT_OUTPUT_PATH = ROOT / "viz" / "animation_side_by_side.gif"
+DEFAULT_OUTPUT_PATH = ROOT / "results" / "animation_side_by_side.gif"
 MAGIC = b"SMCA"
 HEADER_FORMAT = "<iiiii"
 STATE_COUNT = 4
