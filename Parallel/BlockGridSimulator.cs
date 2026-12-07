@@ -73,6 +73,37 @@ public sealed class BlockGridSimulator
         return (finalGrid, dailyMetrics);
     }
 
+    public byte[] RunWithSnapshots(
+        SimulationConfig config,
+        byte[] initialGrid,
+        int snapshotEveryDays,
+        Action<int, byte[]> onSnapshot,
+        int blockRows = DefaultBlockRows,
+        int blockCols = DefaultBlockCols,
+        int? cores = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(initialGrid);
+        ArgumentNullException.ThrowIfNull(onSnapshot);
+        if (snapshotEveryDays <= 0)
+            throw new ArgumentOutOfRangeException(nameof(snapshotEveryDays), "Snapshot interval must be positive.");
+        ValidateInput(config, initialGrid);
+        ValidateBlockOptions(blockRows, blockCols, cores);
+
+        onSnapshot(0, (byte[])initialGrid.Clone());
+        return RunCore(
+            config,
+            initialGrid,
+            blockRows,
+            blockCols,
+            cores,
+            (day, currentGrid, _) =>
+            {
+                if (day % snapshotEveryDays == 0 || day == config.Days)
+                    onSnapshot(day, (byte[])currentGrid.Clone());
+            });
+    }
+
     private static byte[] RunCore(
         SimulationConfig config,
         byte[] initialGrid,
@@ -81,34 +112,12 @@ public sealed class BlockGridSimulator
         int? cores,
         Action<int, byte[], byte[]>? onDayCompleted)
     {
-        ArgumentNullException.ThrowIfNull(config);
-        ArgumentNullException.ThrowIfNull(initialGrid);
-
-        if (blockRows <= 0)
-            throw new ArgumentOutOfRangeException(nameof(blockRows), "Block rows must be positive.");
-        if (blockCols <= 0)
-            throw new ArgumentOutOfRangeException(nameof(blockCols), "Block columns must be positive.");
-
-        var workerCount = cores ?? Environment.ProcessorCount;
-        if (workerCount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(cores), "Cores must be positive.");
-
-        var cellCount = checked(config.Width * config.Height);
-        if (initialGrid.Length != cellCount)
-        {
-            throw new ArgumentException(
-                $"Grid length must be {cellCount} for the configured dimensions.",
-                nameof(initialGrid));
-        }
-
-        for (var i = 0; i < initialGrid.Length; i++)
-        {
-            if (initialGrid[i] > (byte)CellState.Fallecido)
-                throw new ArgumentException($"Grid contains an invalid cell state at index {i}.", nameof(initialGrid));
-        }
+        ValidateInput(config, initialGrid);
+        var workerCount = ValidateBlockOptions(blockRows, blockCols, cores);
 
         var width = config.Width;
         var height = config.Height;
+        var cellCount = checked(width * height);
         var blocksAcross = (width - 1) / blockCols + 1;
         var blocksDown = (height - 1) / blockRows + 1;
         var blockCount = checked(blocksAcross * blocksDown);
@@ -214,6 +223,40 @@ public sealed class BlockGridSimulator
         }
 
         return currentGrid;
+    }
+
+    private static void ValidateInput(SimulationConfig config, byte[] initialGrid)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(initialGrid);
+
+        var cellCount = checked(config.Width * config.Height);
+        if (initialGrid.Length != cellCount)
+        {
+            throw new ArgumentException(
+                $"Grid length must be {cellCount} for the configured dimensions.",
+                nameof(initialGrid));
+        }
+
+        for (var index = 0; index < initialGrid.Length; index++)
+        {
+            if (initialGrid[index] > (byte)CellState.Fallecido)
+                throw new ArgumentException($"Grid contains an invalid cell state at index {index}.", nameof(initialGrid));
+        }
+    }
+
+    private static int ValidateBlockOptions(int blockRows, int blockCols, int? cores)
+    {
+        if (blockRows <= 0)
+            throw new ArgumentOutOfRangeException(nameof(blockRows), "Block rows must be positive.");
+        if (blockCols <= 0)
+            throw new ArgumentOutOfRangeException(nameof(blockCols), "Block columns must be positive.");
+
+        var workerCount = cores ?? Environment.ProcessorCount;
+        if (workerCount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(cores), "Cores must be positive.");
+
+        return workerCount;
     }
 
     private static int CountInfectedNeighbors(

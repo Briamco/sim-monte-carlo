@@ -35,6 +35,25 @@ public sealed class SequentialSimulator
         return (finalGrid, dailyMetrics);
     }
 
+    public byte[] RunWithSnapshots(
+        SimulationConfig config,
+        byte[] initialGrid,
+        int snapshotEveryDays,
+        Action<int, byte[]> onSnapshot)
+    {
+        ValidateInput(config, initialGrid);
+        ArgumentNullException.ThrowIfNull(onSnapshot);
+        if (snapshotEveryDays <= 0)
+            throw new ArgumentOutOfRangeException(nameof(snapshotEveryDays), "Snapshot interval must be positive.");
+
+        onSnapshot(0, (byte[])initialGrid.Clone());
+        return RunCore(config, initialGrid, (day, currentGrid, _) =>
+        {
+            if (day % snapshotEveryDays == 0 || day == config.Days)
+                onSnapshot(day, (byte[])currentGrid.Clone());
+        });
+    }
+
     public void RunSmallCase()
     {
         var config = new SimulationConfig(
