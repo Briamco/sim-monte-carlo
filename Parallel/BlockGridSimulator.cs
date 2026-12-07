@@ -2,7 +2,6 @@ namespace sim_monte_carlo;
 
 public sealed class BlockGridSimulator
 {
-    private const ulong MixIncrement = 0x9E3779B97F4A7C15UL;
     private const int DefaultBlockRows = 64;
     private const int DefaultBlockCols = 64;
 
@@ -87,7 +86,7 @@ public sealed class BlockGridSimulator
         ArgumentNullException.ThrowIfNull(onSnapshot);
         if (snapshotEveryDays <= 0)
             throw new ArgumentOutOfRangeException(nameof(snapshotEveryDays), "Snapshot interval must be positive.");
-        ValidateInput(config, initialGrid);
+        SimulationHelpers.ValidateInput(config, initialGrid);
         ValidateBlockOptions(blockRows, blockCols, cores);
 
         onSnapshot(0, (byte[])initialGrid.Clone());
@@ -112,7 +111,7 @@ public sealed class BlockGridSimulator
         int? cores,
         Action<int, byte[], byte[]>? onDayCompleted)
     {
-        ValidateInput(config, initialGrid);
+        SimulationHelpers.ValidateInput(config, initialGrid);
         var workerCount = ValidateBlockOptions(blockRows, blockCols, cores);
 
         var width = config.Width;
@@ -190,15 +189,15 @@ public sealed class BlockGridSimulator
                                     height,
                                     localWidth);
                                 var infectionProbability = 1 - Math.Pow(1 - config.Beta, infectedNeighbors);
-                                nextGrid[globalIndex] = NextUnit(config.Seed, day, x, y, 0) < infectionProbability
+                                nextGrid[globalIndex] = SimulationHelpers.NextUnit(config.Seed, day, x, y, 0) < infectionProbability
                                     ? (byte)CellState.Infectado
                                     : (byte)CellState.Susceptible;
                                 break;
 
                             case CellState.Infectado:
-                                if (NextUnit(config.Seed, day, x, y, 1) < config.Mu)
+                                if (SimulationHelpers.NextUnit(config.Seed, day, x, y, 1) < config.Mu)
                                     nextGrid[globalIndex] = (byte)CellState.Fallecido;
-                                else if (NextUnit(config.Seed, day, x, y, 2) < config.Gamma)
+                                else if (SimulationHelpers.NextUnit(config.Seed, day, x, y, 2) < config.Gamma)
                                     nextGrid[globalIndex] = (byte)CellState.Recuperado;
                                 else
                                     nextGrid[globalIndex] = (byte)CellState.Infectado;
@@ -223,26 +222,6 @@ public sealed class BlockGridSimulator
         }
 
         return currentGrid;
-    }
-
-    private static void ValidateInput(SimulationConfig config, byte[] initialGrid)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-        ArgumentNullException.ThrowIfNull(initialGrid);
-
-        var cellCount = checked(config.Width * config.Height);
-        if (initialGrid.Length != cellCount)
-        {
-            throw new ArgumentException(
-                $"Grid length must be {cellCount} for the configured dimensions.",
-                nameof(initialGrid));
-        }
-
-        for (var index = 0; index < initialGrid.Length; index++)
-        {
-            if (initialGrid[index] > (byte)CellState.Fallecido)
-                throw new ArgumentException($"Grid contains an invalid cell state at index {index}.", nameof(initialGrid));
-        }
     }
 
     private static int ValidateBlockOptions(int blockRows, int blockCols, int? cores)
@@ -281,26 +260,5 @@ public sealed class BlockGridSimulator
             infectedNeighbors++;
 
         return infectedNeighbors;
-    }
-
-    private static double NextUnit(int seed, int day, int x, int y, ulong stream)
-    {
-        var value = Mix64(unchecked((ulong)(long)seed));
-        value = Mix64(value ^ (uint)day);
-        value = Mix64(value ^ (uint)x);
-        value = Mix64(value ^ (uint)y);
-        value = Mix64(value ^ stream);
-        return (Mix64(value) >> 11) * (1.0 / 9007199254740992.0);
-    }
-
-    private static ulong Mix64(ulong value)
-    {
-        unchecked
-        {
-            value += MixIncrement;
-            value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9UL;
-            value = (value ^ (value >> 27)) * 0x94D049BB133111EBUL;
-            return value ^ (value >> 31);
-        }
     }
 }

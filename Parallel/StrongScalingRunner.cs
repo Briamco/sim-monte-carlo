@@ -73,17 +73,18 @@ public sealed class StrongScalingRunner
 
     private static void WarmUp(BlockGridSimulator simulator, SimulationConfig config)
     {
+        var maxDegreeOfParallelism = CoreCounts[^1];
         var warmupConfig = new SimulationConfig(
             config.Beta,
             config.Gamma,
             config.Mu,
             config.InitialInfectedRatio,
-            width: 64,
-            height: 64,
-            days: 2,
+            width: 256,
+            height: 256,
+            days: 5,
             seed: config.Seed);
         var warmupGrid = new PopulationGenerator().GenerateGrid(warmupConfig);
-        _ = simulator.Run(warmupConfig, warmupGrid, cores: CoreCounts[^1]);
+        _ = simulator.Run(warmupConfig, warmupGrid, cores: maxDegreeOfParallelism);
     }
 
     private sealed record ScalingMeasurement(

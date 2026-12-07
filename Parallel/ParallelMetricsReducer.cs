@@ -28,9 +28,7 @@ public sealed class ParallelMetricsReducer
         if (workerCount <= 0)
             throw new ArgumentOutOfRangeException(nameof(cores), "Cores must be positive.");
 
-        var cellCount = checked(config.Width * config.Height);
-        if (currentGrid.Length != cellCount)
-            throw new ArgumentException($"Grid length must be {cellCount} for the configured dimensions.", nameof(currentGrid));
+        SimulationHelpers.ValidateInput(config, currentGrid, validateStates: false);
         if (currentGrid.Length == 0)
             throw new ArgumentException("Grid must contain at least one cell.", nameof(currentGrid));
         if (previousGrid is not null && previousGrid.Length != currentGrid.Length)
