@@ -480,3 +480,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+.venv
+
+# Archivos generados por la simulación
+results/
+viz/animation_side_by_side.gif
