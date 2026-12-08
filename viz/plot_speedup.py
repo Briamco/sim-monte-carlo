@@ -51,16 +51,19 @@ def load_speedup_summaries(csv_path: Path) -> list[SpeedupSummary]:
     if 1 not in speedups_by_core:
         raise ValueError(f"{csv_path} must include measurements for 1 core.")
 
+    baseline_ms = mean(elapsed_by_core[1])
     summaries: list[SpeedupSummary] = []
     for cores in sorted(speedups_by_core):
         core_speedups = speedups_by_core[cores]
+        mean_elapsed_ms = mean(elapsed_by_core[cores])
+        mean_speedup = baseline_ms / mean_elapsed_ms
         summaries.append(
             SpeedupSummary(
                 cores=cores,
-                mean_speedup=mean(core_speedups),
-                min_speedup=min(core_speedups),
-                max_speedup=max(core_speedups),
-                mean_elapsed_ms=mean(elapsed_by_core[cores]),
+                mean_speedup=mean_speedup,
+                min_speedup=min(min(core_speedups), mean_speedup),
+                max_speedup=max(max(core_speedups), mean_speedup),
+                mean_elapsed_ms=mean_elapsed_ms,
             )
         )
 
@@ -82,13 +85,13 @@ def plot_speedup(csv_path: Path, output_path: Path) -> None:
         fmt="o-",
         linewidth=2,
         capsize=5,
-        label="Measured mean speed-up (min/max)",
+        label="Aceleración (rango por repetición)",
     )
-    axis.plot(core_counts, core_counts, linestyle="--", color="gray", label="Ideal speed-up")
+    axis.plot(core_counts, core_counts, linestyle="--", color="gray", label="Aceleración ideal")
     axis.set(
-        title="Strong scaling (1000x1000 grid, 365 days)",
-        xlabel="Cores",
-        ylabel="Speed-up (T1 / Tp per run)",
+        title="Escalado fuerte (1000 × 1000, 365 días)",
+        xlabel="Máximo de trabajadores",
+        ylabel="Aceleración (T₁ / Tₚ)",
         xticks=core_counts,
     )
     axis.grid(True, linestyle=":", alpha=0.6)

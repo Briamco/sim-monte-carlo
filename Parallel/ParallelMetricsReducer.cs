@@ -9,150 +9,58 @@ public sealed class ParallelMetricsReducer
         SimulationConfig config,
         byte[] currentGrid,
         byte[]? previousGrid = null,
-        int day = 0,
+        DailyMetrics? previousMetrics = null,
         int blockRows = DefaultBlockRows,
         int blockCols = DefaultBlockCols,
         int? cores = null)
     {
-        ArgumentNullException.ThrowIfNull(config);
-        ArgumentNullException.ThrowIfNull(currentGrid);
-
-        if (day < 0)
-            throw new ArgumentOutOfRangeException(nameof(day), "Day cannot be negative.");
-        if (blockRows <= 0)
-            throw new ArgumentOutOfRangeException(nameof(blockRows), "Block rows must be positive.");
-        if (blockCols <= 0)
-            throw new ArgumentOutOfRangeException(nameof(blockCols), "Block columns must be positive.");
+        MetricCounts.Validate(config, currentGrid, previousGrid, previousMetrics);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(blockRows);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(blockCols);
 
         var workerCount = cores ?? Environment.ProcessorCount;
         if (workerCount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(cores), "Cores must be positive.");
-
-        SimulationHelpers.ValidateInput(config, currentGrid, validateStates: false);
-        if (currentGrid.Length == 0)
-            throw new ArgumentException("Grid must contain at least one cell.", nameof(currentGrid));
-        if (previousGrid is not null && previousGrid.Length != currentGrid.Length)
-            throw new ArgumentException("Current and previous grids must have the same length.", nameof(previousGrid));
+            throw new ArgumentOutOfRangeException(nameof(cores));
 
         var blocksAcross = (config.Width - 1) / blockCols + 1;
         var blocksDown = (config.Height - 1) / blockRows + 1;
         var blockCount = checked(blocksAcross * blocksDown);
-        var partials = new BlockCounts[blockCount];
-        var parallelOptions = new ParallelOptions
-        {
-            MaxDegreeOfParallelism = workerCount
-        };
+        var partials = new MetricCounts[blockCount];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = workerCount };
 
-        Parallel.For(0, blockCount, parallelOptions, blockIndex =>
+        Parallel.For(0, blockCount, options, blockIndex =>
         {
-            var blockX = blockIndex % blocksAcross;
-            var blockY = blockIndex / blocksAcross;
-            var startX = blockX * blockCols;
-            var startY = blockY * blockRows;
+            var startX = blockIndex % blocksAcross * blockCols;
+            var startY = blockIndex / blocksAcross * blockRows;
             var endX = startX + Math.Min(blockCols, config.Width - startX);
             var endY = startY + Math.Min(blockRows, config.Height - startY);
-            var partial = new BlockCounts();
+            var partial = new MetricCounts();
 
             for (var y = startY; y < endY; y++)
             {
-                var rowStart = y * config.Width;
                 for (var x = startX; x < endX; x++)
                 {
-                    var index = rowStart + x;
-                    var currentState = currentGrid[index];
-                    if (currentState > (byte)CellState.Fallecido)
-                    {
-                        partial.FirstInvalidCurrentIndex = Math.Min(partial.FirstInvalidCurrentIndex, index);
-                        continue;
-                    }
-
-                    switch ((CellState)currentState)
-                    {
-                        case CellState.Susceptible:
-                            partial.SusceptibleCount++;
-                            break;
-                        case CellState.Infectado:
-                            partial.InfectedCount++;
-                            break;
-                        case CellState.Recuperado:
-                            partial.RecoveredCount++;
-                            break;
-                        case CellState.Fallecido:
-                            partial.DeceasedCount++;
-                            break;
-                    }
-
-                    if (previousGrid is null)
-                        continue;
-
-                    var previousState = previousGrid[index];
-                    if (previousState > (byte)CellState.Fallecido)
-                    {
-                        partial.FirstInvalidPreviousIndex = Math.Min(partial.FirstInvalidPreviousIndex, index);
-                        continue;
-                    }
-
-                    if (previousState == (byte)CellState.Infectado)
-                        partial.PreviousInfectedCount++;
-                    if (previousState == (byte)CellState.Susceptible &&
-                        currentState == (byte)CellState.Infectado)
-                    {
-                        partial.NewInfectionsToday++;
-                    }
+                    var index = y * config.Width + x;
+                    partial.Observe(config, currentGrid, previousGrid, previousMetrics, index, x, y);
                 }
             }
 
             partials[blockIndex] = partial;
         });
 
-        var firstInvalidCurrentIndex = int.MaxValue;
-        var firstInvalidPreviousIndex = int.MaxValue;
-        var susceptibleCount = 0;
-        var infectedCount = 0;
-        var recoveredCount = 0;
-        var deceasedCount = 0;
-        var newInfectionsToday = 0;
-        var previousInfectedCount = 0;
-
-        foreach (var partial in partials)
+        // Group adjacent partials by pairs. Each iteration writes to the
+        // first slot of its own pair, and the next level waits for them all.
+        for (long stride = 1; stride < blockCount; stride *= 2)
         {
-            firstInvalidCurrentIndex = Math.Min(firstInvalidCurrentIndex, partial.FirstInvalidCurrentIndex);
-            firstInvalidPreviousIndex = Math.Min(firstInvalidPreviousIndex, partial.FirstInvalidPreviousIndex);
-            susceptibleCount += partial.SusceptibleCount;
-            infectedCount += partial.InfectedCount;
-            recoveredCount += partial.RecoveredCount;
-            deceasedCount += partial.DeceasedCount;
-            newInfectionsToday += partial.NewInfectionsToday;
-            previousInfectedCount += partial.PreviousInfectedCount;
+            var pairs = (int)((blockCount - 1L + stride) / (2 * stride));
+            Parallel.For(0, pairs, options, pair =>
+            {
+                var left = (int)(2 * pair * stride);
+                partials[left].Add(partials[left + (int)stride]);
+            });
         }
 
-        if (firstInvalidCurrentIndex != int.MaxValue &&
-            firstInvalidCurrentIndex <= firstInvalidPreviousIndex)
-        {
-            throw new ArgumentException(
-                $"Grid contains an invalid cell state at index {firstInvalidCurrentIndex}.",
-                nameof(currentGrid));
-        }
-        if (firstInvalidPreviousIndex != int.MaxValue)
-        {
-            throw new ArgumentException(
-                $"Grid contains an invalid cell state at index {firstInvalidPreviousIndex}.",
-                nameof(previousGrid));
-        }
-
-        var estimatedR0 = previousInfectedCount == 0
-            ? 0
-            : (double)newInfectionsToday / previousInfectedCount;
-
-        return new DailyMetrics(
-            day,
-            susceptibleCount,
-            infectedCount,
-            recoveredCount,
-            deceasedCount,
-            newInfectionsToday,
-            infectedCount + recoveredCount + deceasedCount,
-            estimatedR0);
+        return partials[0].Finish(config, currentGrid.Length, previousMetrics);
     }
 
     public IReadOnlyList<DailyMetrics> CalculateSeries(
@@ -162,23 +70,14 @@ public sealed class ParallelMetricsReducer
         int blockCols = DefaultBlockCols,
         int? cores = null)
     {
-        ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(dailyGrids);
         if (dailyGrids.Count == 0)
             throw new ArgumentException("At least one daily grid is required.", nameof(dailyGrids));
 
         var metrics = new DailyMetrics[dailyGrids.Count];
-        for (var day = 0; day < dailyGrids.Count; day++)
-        {
-            metrics[day] = Calculate(
-                config,
-                dailyGrids[day],
-                day == 0 ? null : dailyGrids[day - 1],
-                day,
-                blockRows,
-                blockCols,
-                cores);
-        }
+        metrics[0] = Calculate(config, dailyGrids[0], blockRows: blockRows, blockCols: blockCols, cores: cores);
+        for (var day = 1; day < dailyGrids.Count; day++)
+            metrics[day] = Calculate(config, dailyGrids[day], dailyGrids[day - 1], metrics[day - 1], blockRows, blockCols, cores);
 
         return metrics;
     }
@@ -233,6 +132,9 @@ public sealed class ParallelMetricsReducer
                     $"(sequential {sequentialMetrics.CumulativeInfections}; parallel {parallelMetrics.CumulativeInfections}).");
             }
 
+            if (sequentialMetrics.DailyInfectionsPerInfectious != parallelMetrics.DailyInfectionsPerInfectious)
+                differences.Add($"Day {day}: daily infections per infectious person differ.");
+
             if (sequentialMetrics.EstimatedR0 != parallelMetrics.EstimatedR0)
             {
                 differences.Add(
@@ -282,23 +184,6 @@ public sealed class ParallelMetricsReducer
             parallel.DailyMetrics);
     }
 
-    private struct BlockCounts
-    {
-        public BlockCounts()
-        {
-            FirstInvalidCurrentIndex = int.MaxValue;
-            FirstInvalidPreviousIndex = int.MaxValue;
-        }
-
-        public int SusceptibleCount;
-        public int InfectedCount;
-        public int RecoveredCount;
-        public int DeceasedCount;
-        public int NewInfectionsToday;
-        public int PreviousInfectedCount;
-        public int FirstInvalidCurrentIndex = int.MaxValue;
-        public int FirstInvalidPreviousIndex = int.MaxValue;
-    }
 }
 
 public sealed record SimulationComparisonResult(

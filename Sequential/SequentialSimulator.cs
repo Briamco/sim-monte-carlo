@@ -23,11 +23,11 @@ public sealed class SequentialSimulator
         var calculator = new MetricsCalculator();
         var dailyMetrics = new List<DailyMetrics>
         {
-            calculator.Calculate(initialGrid, day: 0)
+            calculator.Calculate(config, initialGrid)
         };
-        var finalGrid = RunCore(config, initialGrid, (day, currentGrid, previousGrid) =>
+        var finalGrid = RunCore(config, initialGrid, (_, currentGrid, previousGrid) =>
         {
-            dailyMetrics.Add(calculator.Calculate(currentGrid, previousGrid, day));
+            dailyMetrics.Add(calculator.Calculate(config, currentGrid, previousGrid, dailyMetrics[^1]));
         });
 
         return (finalGrid, dailyMetrics);
@@ -49,32 +49,6 @@ public sealed class SequentialSimulator
         {
             if (day % snapshotEveryDays == 0 || day == config.Days)
                 onSnapshot(day, (byte[])currentGrid.Clone());
-        });
-    }
-
-    public void RunSmallCase()
-    {
-        var config = new SimulationConfig(
-            beta: 0.3,
-            gamma: 0.2,
-            mu: 0.05,
-            initialInfectedRatio: 0,
-            width: 10,
-            height: 10,
-            days: 5,
-            seed: 42);
-        var initialGrid = new byte[config.Width * config.Height];
-        initialGrid[4 * config.Width + 4] = (byte)CellState.Infectado;
-
-        Console.WriteLine("Dia 0");
-        PrintStateCounts(initialGrid);
-        PrintGrid(initialGrid, config.Width, config.Height);
-
-        RunCore(config, initialGrid, (day, grid, _) =>
-        {
-            Console.WriteLine($"Dia {day}");
-            PrintStateCounts(grid);
-            PrintGrid(grid, config.Width, config.Height);
         });
     }
 
@@ -107,16 +81,10 @@ public sealed class SequentialSimulator
                         break;
 
                     case CellState.Infectado:
-                        if (SimulationHelpers.NextUnit(config.Seed, day, x, y, 1) < config.Mu)
-                            nextGrid[index] = (byte)CellState.Fallecido;
-                        else if (SimulationHelpers.NextUnit(config.Seed, day, x, y, 2) < config.Gamma)
-                            nextGrid[index] = (byte)CellState.Recuperado;
-                        else
-                            nextGrid[index] = (byte)CellState.Infectado;
+                        nextGrid[index] = SimulationHelpers.UpdateInfected(config, day, x, y);
                         break;
 
-                    case CellState.Recuperado:
-                    case CellState.Fallecido:
+                    case CellState.Removido:
                         nextGrid[index] = currentGrid[index];
                         break;
 
@@ -155,50 +123,5 @@ public sealed class SequentialSimulator
             infectedNeighbors++;
 
         return infectedNeighbors;
-    }
-
-    private static void PrintStateCounts(byte[] grid)
-    {
-        var susceptible = 0;
-        var infected = 0;
-        var recovered = 0;
-        var deceased = 0;
-
-        foreach (var state in grid)
-        {
-            switch ((CellState)state)
-            {
-                case CellState.Susceptible:
-                    susceptible++;
-                    break;
-                case CellState.Infectado:
-                    infected++;
-                    break;
-                case CellState.Recuperado:
-                    recovered++;
-                    break;
-                case CellState.Fallecido:
-                    deceased++;
-                    break;
-            }
-        }
-
-        Console.WriteLine(
-            $"Susceptibles: {susceptible}, Infectados: {infected}, Recuperados: {recovered}, Fallecidos: {deceased}");
-    }
-
-    private static void PrintGrid(byte[] grid, int width, int height)
-    {
-        for (var y = 0; y < height; y++)
-        {
-            for (var x = 0; x < width; x++)
-            {
-                if (x > 0)
-                    Console.Write(' ');
-                Console.Write(grid[y * width + x]);
-            }
-
-            Console.WriteLine();
-        }
     }
 }

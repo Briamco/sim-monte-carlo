@@ -46,7 +46,6 @@ public sealed class BlockGridSimulator
             reducer.Calculate(
                 config,
                 initialGrid,
-                day: 0,
                 blockRows: blockRows,
                 blockCols: blockCols,
                 cores: cores)
@@ -57,13 +56,13 @@ public sealed class BlockGridSimulator
             blockRows,
             blockCols,
             cores,
-            (day, currentGrid, previousGrid) =>
+            (_, currentGrid, previousGrid) =>
             {
                 dailyMetrics.Add(reducer.Calculate(
                     config,
                     currentGrid,
                     previousGrid,
-                    day,
+                    dailyMetrics[^1],
                     blockRows,
                     blockCols,
                     cores));
@@ -195,16 +194,10 @@ public sealed class BlockGridSimulator
                                 break;
 
                             case CellState.Infectado:
-                                if (SimulationHelpers.NextUnit(config.Seed, day, x, y, 1) < config.Mu)
-                                    nextGrid[globalIndex] = (byte)CellState.Fallecido;
-                                else if (SimulationHelpers.NextUnit(config.Seed, day, x, y, 2) < config.Gamma)
-                                    nextGrid[globalIndex] = (byte)CellState.Recuperado;
-                                else
-                                    nextGrid[globalIndex] = (byte)CellState.Infectado;
+                                nextGrid[globalIndex] = SimulationHelpers.UpdateInfected(config, day, x, y);
                                 break;
 
-                            case CellState.Recuperado:
-                            case CellState.Fallecido:
+                            case CellState.Removido:
                                 nextGrid[globalIndex] = localGrid[localIndex];
                                 break;
 

@@ -8,94 +8,32 @@ public sealed record DailyMetrics(
     int DeceasedCount,
     int NewInfectionsToday,
     int CumulativeInfections,
-    double EstimatedR0);
+    double EstimatedR0,
+    double DailyInfectionsPerInfectious)
+{
+    public int RemovedCount => RecoveredCount + DeceasedCount;
+}
 
 public sealed class MetricsCalculator
 {
-    public DailyMetrics Calculate(byte[] currentGrid, byte[]? previousGrid = null, int day = 0)
+    public DailyMetrics Calculate(
+        SimulationConfig config,
+        byte[] currentGrid,
+        byte[]? previousGrid = null,
+        DailyMetrics? previousMetrics = null)
     {
-        ArgumentNullException.ThrowIfNull(currentGrid);
-        if (day < 0)
-            throw new ArgumentOutOfRangeException(nameof(day), "Day cannot be negative.");
-        if (currentGrid.Length == 0)
-            throw new ArgumentException("Grid must contain at least one cell.", nameof(currentGrid));
-        if (previousGrid is not null && previousGrid.Length != currentGrid.Length)
-            throw new ArgumentException("Current and previous grids must have the same length.", nameof(previousGrid));
+        MetricCounts.Validate(config, currentGrid, previousGrid, previousMetrics);
+        var counts = new MetricCounts();
 
-        var susceptibleCount = 0;
-        var infectedCount = 0;
-        var recoveredCount = 0;
-        var deceasedCount = 0;
-        var newInfectionsToday = 0;
-        var previousInfectedCount = 0;
-
-        for (var index = 0; index < currentGrid.Length; index++)
+        for (var y = 0; y < config.Height; y++)
         {
-            var currentState = currentGrid[index];
-            if (currentState > (byte)CellState.Fallecido)
-                throw new ArgumentException($"Grid contains an invalid cell state at index {index}.", nameof(currentGrid));
-
-            switch ((CellState)currentState)
+            for (var x = 0; x < config.Width; x++)
             {
-                case CellState.Susceptible:
-                    susceptibleCount++;
-                    break;
-                case CellState.Infectado:
-                    infectedCount++;
-                    break;
-                case CellState.Recuperado:
-                    recoveredCount++;
-                    break;
-                case CellState.Fallecido:
-                    deceasedCount++;
-                    break;
+                var index = y * config.Width + x;
+                counts.Observe(config, currentGrid, previousGrid, previousMetrics, index, x, y);
             }
-
-            if (previousGrid is null)
-                continue;
-
-            var previousState = previousGrid[index];
-            if (previousState > (byte)CellState.Fallecido)
-                throw new ArgumentException($"Grid contains an invalid cell state at index {index}.", nameof(previousGrid));
-
-            if (previousState == (byte)CellState.Infectado)
-                previousInfectedCount++;
-            if (previousState == (byte)CellState.Susceptible && currentState == (byte)CellState.Infectado)
-                newInfectionsToday++;
         }
 
-        // Daily empirical R0 proxy = new infections today / infected people at the start of the day.
-        // It is zero when there were no infectious people to use as a denominator.
-        var estimatedR0 = previousInfectedCount == 0
-            ? 0
-            : (double)newInfectionsToday / previousInfectedCount;
-
-        return new DailyMetrics(
-            day,
-            susceptibleCount,
-            infectedCount,
-            recoveredCount,
-            deceasedCount,
-            newInfectionsToday,
-            infectedCount + recoveredCount + deceasedCount,
-            estimatedR0);
-    }
-
-    public IReadOnlyList<DailyMetrics> CalculateSeries(IReadOnlyList<byte[]> dailyGrids)
-    {
-        ArgumentNullException.ThrowIfNull(dailyGrids);
-        if (dailyGrids.Count == 0)
-            throw new ArgumentException("At least one daily grid is required.", nameof(dailyGrids));
-
-        var metrics = new DailyMetrics[dailyGrids.Count];
-        for (var day = 0; day < dailyGrids.Count; day++)
-        {
-            metrics[day] = Calculate(
-                dailyGrids[day],
-                day == 0 ? null : dailyGrids[day - 1],
-                day);
-        }
-
-        return metrics;
+        return counts.Finish(config, currentGrid.Length, previousMetrics);
     }
 }

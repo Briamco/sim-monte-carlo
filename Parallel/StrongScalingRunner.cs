@@ -22,7 +22,7 @@ public sealed class StrongScalingRunner
             height: 1000,
             days: 365,
             seed: 42);
-        var initialGrid = new PopulationGenerator().GenerateGrid(config);
+        var generator = new PopulationGenerator();
         var simulator = new BlockGridSimulator();
 
         WarmUp(simulator, config);
@@ -30,23 +30,16 @@ public sealed class StrongScalingRunner
         var results = new List<ScalingMeasurement>(repetitions * CoreCounts.Length);
         for (var run = 1; run <= repetitions; run++)
         {
-            double? oneCoreElapsedMs = null;
-            foreach (var cores in CoreCounts)
+            for (var offset = 0; offset < CoreCounts.Length; offset++)
             {
+                var cores = CoreCounts[(run - 1 + offset) % CoreCounts.Length];
                 Console.WriteLine($"Run {run}/{repetitions}, {cores} core(s): running 1000x1000 for 365 days...");
                 var stopwatch = Stopwatch.StartNew();
-                _ = simulator.Run(config, initialGrid, cores: cores);
+                var initialGrid = generator.GenerateGrid(config);
+                _ = simulator.RunWithMetrics(config, initialGrid, cores: cores);
                 stopwatch.Stop();
 
-                var elapsedMs = stopwatch.Elapsed.TotalMilliseconds;
-                if (cores == 1)
-                    oneCoreElapsedMs = elapsedMs;
-
-                results.Add(new ScalingMeasurement(
-                    cores,
-                    run,
-                    elapsedMs,
-                    cores == 1 ? 1 : oneCoreElapsedMs!.Value / elapsedMs));
+                results.Add(new ScalingMeasurement(cores, run, stopwatch.Elapsed.TotalMilliseconds));
             }
         }
 
@@ -58,12 +51,14 @@ public sealed class StrongScalingRunner
 
         var csv = new StringBuilder()
             .AppendLine("Cores,Run,ElapsedMs,SpeedupVs1Core");
-        foreach (var measurement in results)
+        var baselines = results.Where(result => result.Cores == 1)
+            .ToDictionary(result => result.Run, result => result.ElapsedMs);
+        foreach (var measurement in results.OrderBy(result => result.Run).ThenBy(result => result.Cores))
         {
             csv.Append(measurement.Cores.ToString(CultureInfo.InvariantCulture)).Append(',')
                 .Append(measurement.Run.ToString(CultureInfo.InvariantCulture)).Append(',')
                 .Append(measurement.ElapsedMs.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
-                .AppendLine(measurement.SpeedupVs1Core.ToString("F4", CultureInfo.InvariantCulture));
+                .AppendLine((baselines[measurement.Run] / measurement.ElapsedMs).ToString("F4", CultureInfo.InvariantCulture));
         }
 
         File.WriteAllText(fullOutputPath, csv.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
@@ -73,7 +68,6 @@ public sealed class StrongScalingRunner
 
     private static void WarmUp(BlockGridSimulator simulator, SimulationConfig config)
     {
-        var maxDegreeOfParallelism = CoreCounts[^1];
         var warmupConfig = new SimulationConfig(
             config.Beta,
             config.Gamma,
@@ -84,12 +78,12 @@ public sealed class StrongScalingRunner
             days: 5,
             seed: config.Seed);
         var warmupGrid = new PopulationGenerator().GenerateGrid(warmupConfig);
-        _ = simulator.Run(warmupConfig, warmupGrid, cores: maxDegreeOfParallelism);
+        foreach (var cores in CoreCounts)
+            _ = simulator.RunWithMetrics(warmupConfig, warmupGrid, cores: cores);
     }
 
     private sealed record ScalingMeasurement(
         int Cores,
         int Run,
-        double ElapsedMs,
-        double SpeedupVs1Core);
+        double ElapsedMs);
 }

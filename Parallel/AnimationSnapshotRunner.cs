@@ -78,7 +78,7 @@ public sealed class AnimationSnapshotRunner
     {
         var stream = new GZipStream(File.Create(path), CompressionLevel.Optimal);
         var writer = new BinaryWriter(stream);
-        writer.Write("SMCA"u8);
+        writer.Write("SMC2"u8);
         writer.Write(config.Width);
         writer.Write(config.Height);
         writer.Write(config.Days);

@@ -28,10 +28,18 @@ internal static class SimulationHelpers
 
         for (var i = 0; i < grid.Length; i++)
         {
-            if (grid[i] > (byte)CellState.Fallecido)
+            if (grid[i] > (byte)CellState.Removido)
                 throw new ArgumentException($"Grid contains an invalid cell state at index {i}.", gridParamName);
         }
     }
+
+    internal static bool Dies(SimulationConfig config, int day, int x, int y) =>
+        NextUnit(config.Seed, day, x, y, 1) < config.Mu;
+
+    internal static byte UpdateInfected(SimulationConfig config, int day, int x, int y) =>
+        Dies(config, day, x, y) || NextUnit(config.Seed, day, x, y, 2) < config.Gamma
+            ? (byte)CellState.Removido
+            : (byte)CellState.Infectado;
 
     internal static double NextUnit(int seed, int day, int x, int y, ulong stream)
     {

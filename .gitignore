@@ -484,5 +484,10 @@ $RECYCLE.BIN/
 .venv
 
 # Archivos generados por la simulación
-results/
+results/*
+!results/strong_scaling.csv
+!results/animation_side_by_side.gif
 viz/animation_side_by_side.gif
+
+# Informe entregado por separado
+/Informe_Proyecto_Final_Monte_Carlo.pdf

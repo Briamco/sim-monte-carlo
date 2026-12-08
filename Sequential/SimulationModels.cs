@@ -4,8 +4,7 @@ public enum CellState : byte
 {
     Susceptible = 0,
     Infectado = 1,
-    Recuperado = 2,
-    Fallecido = 3
+    Removido = 2
 }
 
 public sealed class SimulationConfig

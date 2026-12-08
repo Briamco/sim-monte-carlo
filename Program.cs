@@ -7,7 +7,7 @@ if (args.Length > 0 &&
     if (args.Length > 1)
         throw new ArgumentException("Usage: --small-case");
 
-    new SequentialSimulator().RunSmallCase();
+    SmallCaseValidator.Run();
 }
 else if (args.Length > 0 &&
     string.Equals(args[0], "--simulate", StringComparison.OrdinalIgnoreCase))
@@ -26,6 +26,7 @@ else if (args.Length > 0 &&
         $"Completed day {finalMetrics.Day}: " +
         $"susceptible={finalMetrics.SusceptibleCount}, " +
         $"infected={finalMetrics.InfectedCount}, " +
+        $"removed={finalMetrics.RemovedCount}, " +
         $"recovered={finalMetrics.RecoveredCount}, " +
         $"deceased={finalMetrics.DeceasedCount}, " +
         $"cumulative infections={finalMetrics.CumulativeInfections}, " +

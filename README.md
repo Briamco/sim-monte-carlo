@@ -1,229 +1,52 @@
 # Simulación Monte Carlo de epidemias
 
-Proyecto de consola en C# para simular una epidemia en una grilla 2-D. La
-implementación paralela divide la grilla en bloques y conserva las mismas
-transiciones deterministas que la secuencial.
+Simulación SIR en C# de **1.000.000 de personas en una grilla de 1.000 × 1.000 durante 365 días**. Cada celda tiene un estado susceptible (S), infectado (I) o removido (R). Las recuperaciones y los fallecimientos llevan a R y se contabilizan como desenlaces distintos. El escenario predeterminado usa semilla 42, infección inicial de 1 %, β = 0,30, γ = 0,20 y μ = 0,05.
 
-Los comandos de `dotnet` son idénticos en Linux/macOS (bash) y en Windows
-(PowerShell); las variantes de Python y del entorno virtual se muestran para
-cada plataforma.
+## Ejecutar y verificar
 
-## Estructura del proyecto
-
-```text
-sim-monte-carlo/
-├── Sequential/                       # Implementación de referencia y métricas
-│   ├── MetricsCalculator.cs
-│   ├── PopulationGenerator.cs
-│   ├── SequentialSimulator.cs
-│   └── SimulationModels.cs
-├── Parallel/                         # Grilla por bloques, reducción y runners
-│   ├── AnimationSnapshotRunner.cs
-│   ├── BlockGridSimulator.cs
-│   ├── ParallelMetricsReducer.cs
-│   └── StrongScalingRunner.cs
-├── viz/                              # Scripts y entregables visuales
-│   ├── create_animation.py
-│   ├── plot_speedup.py
-│   ├── requirements.txt
-│   └── speedup.png                  # Gráfica generada
-├── results/                          # Resultados y snapshots comprimidos (no se versionan)
-│   ├── strong_scaling.csv
-│   ├── animation_side_by_side.gif   # GIF generado
-│   └── animation_snapshots/
-├── Program.cs
-└── sim-monte-carlo.csproj
-```
-
-## Requisitos
-
-- .NET SDK 10.0 para compilar y ejecutar el proyecto (`TargetFramework`:
-  `net10.0`).
-- Python 3.9 o posterior y `pip`, únicamente para generar la gráfica y la
-  animación.
-- Matplotlib y NumPy, instalados desde `viz/requirements.txt`.
-
-Verifica el SDK con:
+Se requiere el SDK de .NET 10. Los comandos se ejecutan desde la raíz y son iguales en Linux, macOS y Windows.
 
 ```bash
-dotnet --version
+dotnet build -c Release
+dotnet run -c Release -- --small-case
+dotnet run -c Release -- --simulate 8
+dotnet run -c Release -- --verify-parity 8
 ```
 
-Desde la raíz del repositorio, instala las dependencias de visualización una
-vez.
+- `--small-case` contrasta las grillas y métricas de ambas versiones con resultados esperados. Comprueba contagio ortogonal y entre bloques, actualización síncrona, recuperación, muerte, un caso sin vecinos y el cálculo de R₀. Un fallo termina con un código distinto de cero.
+- `--simulate [cores]` ejecuta los 365 días y muestra los totales. `cores` limita los trabajadores simultáneos.
+- `--verify-parity [cores]` compara las métricas del día 0 al 365 y cada celda de la grilla final. Una diferencia termina con un código distinto de cero.
 
-Linux/macOS:
+## Modelo y paralelización
+
+La probabilidad de contagio con `k` vecinos ortogonales infectados es `1 − (1 − β)^k`. En cada paso diario, un infectado fallece con probabilidad `μ` o se recupera con probabilidad `(1 − μ)γ`. R es absorbente. La población se conserva y los contagios acumulados se obtienen con `N − S`, incluidos los infectados iniciales.
+
+Ambas versiones leen el estado del día anterior y escriben en un segundo búfer. La paralela divide la grilla en bloques de hasta 64 × 64, con un halo de una celda para leer los vecinos de otros bloques. Cada bloque escribe en su región y los búferes se intercambian cuando todos terminan. Las métricas se cuentan por bloque y se suman en un árbol de reducción paralelo.
+
+El R₀ del modelo es el promedio de contagios directos de un caso índice situado al azar en una grilla susceptible. Con `q = μ + (1 − μ)γ`, la probabilidad de transmitir a un vecino antes de salir de I es `β / [β + (1 − β)q]`. Se multiplica por el grado medio de la grilla, obtenido en la reducción del día 0. Cuando β es cero, R₀ es cero. La razón diaria de nuevos contagios por infectado al inicio del día se registra por separado. El informe de entrega desarrolla el modelo y analiza el brote.
+
+## Escalado fuerte
+
+```bash
+dotnet run -c Release -- --strong-scaling 5
+```
+
+La prueba mantiene fijos el tamaño, la semilla y los 365 días para 1, 2, 4 y 8 trabajadores máximos. Con cada límite se hace un calentamiento y se rota el orden entre repeticiones. Se mide la inicialización de la población, la actualización y toda la reducción diaria. El CSV registra los tiempos y la aceleración respecto de la corrida de un trabajador de la misma repetición. La gráfica usa el cociente entre los tiempos medios `T(1)/T(p)` y muestra el rango de las aceleraciones por repetición.
+
+- [Mediciones CSV](results/strong_scaling.csv)
+- [Gráfica de aceleración](viz/speedup.png)
+
+## Animación comparativa
+
+El [GIF de la entrega](results/animation_side_by_side.gif) muestra las grillas secuencial y paralela lado a lado, con los estados S, I y R y el contador de días. Se muestrea cada siete días y se incluye el día 365.
+
+Para regenerar la gráfica y el GIF se requiere Python 3.9 o posterior. En Windows puedes usar `python` donde se indica `python3`.
 
 ```bash
 python3 -m pip install -r viz/requirements.txt
-```
-
-Windows (PowerShell):
-
-```powershell
-python -m pip install -r viz/requirements.txt
-```
-
-Opcionalmente, crea y activa un entorno virtual antes de instalar paquetes.
-
-Linux/macOS:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r viz/requirements.txt
-```
-
-Windows (PowerShell):
-
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r viz/requirements.txt
-```
-
-## Compilar
-
-Desde la raíz del repositorio:
-
-```bash
-dotnet restore
-dotnet build -c Release
-```
-
-## Ejecutar simulaciones
-
-### Caso pequeño secuencial
-
-Ejecuta la grilla de demostración de 10×10 durante 5 días e imprime los estados
-por día:
-
-```bash
-dotnet run -c Release -- --small-case
-```
-
-### Simulación completa
-
-Ejecuta la simulación paralela predeterminada de 1000×1000 durante 365 días,
-con semilla 42, y muestra las métricas finales:
-
-```bash
-dotnet run -c Release -- --simulate
-```
-
-Se puede limitar el paralelismo pasando el máximo de workers:
-
-```bash
-dotnet run -c Release -- --simulate 4
-```
-
-## Strong scaling: 1, 2, 4 y 8 cores
-
-El benchmark ejecuta la simulación completa para cada cantidad de cores, con
-tres repeticiones por configuración. Cada repetición reutiliza la misma grilla
-inicial y semilla; el calentamiento no se incluye en los tiempos medidos:
-
-```bash
-dotnet run -c Release -- --strong-scaling
-```
-
-El CSV predeterminado es `results/strong_scaling.csv`, con las columnas
-`Cores,Run,ElapsedMs,SpeedupVs1Core`. El speed-up de cada fila se compara con
-la corrida de un core de la misma repetición. Para cambiar el número de
-repeticiones o la ruta de salida:
-
-```bash
-dotnet run -c Release -- --strong-scaling 5 results/strong_scaling.csv
-```
-
-### Gráfica de speed-up
-
-Con las dependencias de Python instaladas y el CSV generado.
-
-Linux/macOS:
-
-```bash
 python3 viz/plot_speedup.py
-```
-
-Windows (PowerShell):
-
-```powershell
-python viz/plot_speedup.py
-```
-
-El script promedia el tiempo de cada configuración y calcula
-`S_p = T_1 / T_p`. Guarda la gráfica medida y la referencia ideal en
-`viz/speedup.png`.
-
-## Animación side-by-side
-
-Exporta snapshots comprimidos del día 0, cada 7 días y del día final para las
-versiones secuencial y paralela:
-
-```bash
 dotnet run -c Release -- --export-animation-snapshots
-```
-
-Luego renderiza la animación.
-
-Linux/macOS:
-
-```bash
 python3 viz/create_animation.py
 ```
 
-Windows (PowerShell):
-
-```powershell
-python viz/create_animation.py
-```
-
-El resultado es `results/animation_side_by_side.gif`. Sus paneles están titulados
-«Secuencial» y «Paralelo», muestran el contador de día y una leyenda para
-susceptibles, infectados, recuperados y fallecidos. Los archivos fuente
-comprimidos quedan en `results/animation_snapshots/`.
-
-El intervalo de snapshots, la carpeta de datos y el destino del GIF pueden
-personalizarse.
-
-Linux/macOS:
-
-```bash
-dotnet run -c Release -- --export-animation-snapshots 14 results/animation_snapshots
-python3 viz/create_animation.py --snapshots-dir results/animation_snapshots --output results/animation_side_by_side.gif
-```
-
-Windows (PowerShell):
-
-```powershell
-dotnet run -c Release -- --export-animation-snapshots 14 results/animation_snapshots
-python viz/create_animation.py --snapshots-dir results/animation_snapshots --output results/animation_side_by_side.gif
-```
-
-## Entregables
-
-Los archivos generados no se versionan (están en `.gitignore`) y se regeneran
-con los comandos anteriores:
-
-- `results/strong_scaling.csv`: tiempos de las corridas para 1, 2, 4 y 8 cores.
-- `viz/speedup.png`: gráfica de speed-up promedio con referencia ideal.
-- `results/animation_side_by_side.gif`: evolución comparada de ambas versiones.
-- `results/animation_snapshots/sequential.snapshots.gz` y
-  `results/animation_snapshots/parallel.snapshots.gz`: snapshots compactos que
-  permiten volver a renderizar la animación.
-
-## Lista de chequeo final
-
-- [ ] `sim-monte-carlo.csproj` apunta a `net10.0`.
-- [ ] El código secuencial está organizado en `Sequential/` y el paralelo en
-      `Parallel/`.
-- [ ] `dotnet build -c Release` finaliza sin errores.
-- [ ] `dotnet run -c Release -- --small-case` imprime el caso de demostración.
-- [ ] `dotnet run -c Release -- --simulate` completa los 365 días.
-- [ ] `results/strong_scaling.csv` contiene las cuatro configuraciones y las
-      repeticiones esperadas.
-- [ ] `viz/speedup.png` existe y muestra el speed-up y la referencia ideal.
-- [ ] `results/animation_side_by_side.gif` existe con contador de día y leyenda.
-- [ ] Los dos archivos de snapshots comprimidos están en
-      `results/animation_snapshots/`.
+Los snapshots comprimidos se escriben en `results/animation_snapshots/`. El intervalo y el directorio se pueden cambiar con `--export-animation-snapshots [intervalo] [directorio]`. El script del GIF acepta `--snapshots-dir` y `--output`.

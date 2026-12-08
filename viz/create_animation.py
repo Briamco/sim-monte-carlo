@@ -15,11 +15,12 @@ from matplotlib.patches import Patch
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SNAPSHOT_DIR = ROOT / "results" / "animation_snapshots"
 DEFAULT_OUTPUT_PATH = ROOT / "results" / "animation_side_by_side.gif"
-MAGIC = b"SMCA"
+MAGIC = b"SMC2"
+LEGACY_MAGIC = b"SMCA"
 HEADER_FORMAT = "<iiiii"
-STATE_COUNT = 4
-STATE_COLORS = ["#e9ecef", "#e63946", "#2a9d8f", "#343a40"]
-STATE_LABELS = ["Susceptibles", "Infectados", "Recuperados", "Fallecidos"]
+STATE_COUNT = 3
+STATE_COLORS = ["#e9ecef", "#e63946", "#2a9d8f"]
+STATE_LABELS = ["Susceptibles", "Infectados", "Removidos"]
 
 
 def read_exact(stream: gzip.GzipFile, length: int, path: Path) -> bytes:
@@ -33,7 +34,8 @@ def load_snapshots(
     path: Path,
 ) -> tuple[tuple[int, int, int, int, int], list[int], list[np.ndarray]]:
     with gzip.open(path, "rb") as stream:
-        if read_exact(stream, len(MAGIC), path) != MAGIC:
+        magic = read_exact(stream, len(MAGIC), path)
+        if magic not in (MAGIC, LEGACY_MAGIC):
             raise ValueError(f"Unrecognized snapshot file: {path}")
 
         width, height, total_days, interval, frame_count = struct.unpack(
@@ -49,10 +51,11 @@ def load_snapshots(
             day = struct.unpack("<i", read_exact(stream, 4, path))[0]
             grid_bytes = read_exact(stream, cell_count, path)
             grid = np.frombuffer(grid_bytes, dtype=np.uint8).reshape((height, width))
-            if day < 0 or day > total_days or np.any(grid >= STATE_COUNT):
+            state_count = STATE_COUNT + (magic == LEGACY_MAGIC)
+            if day < 0 or day > total_days or np.any(grid >= state_count):
                 raise ValueError(f"Invalid frame data for day {day} in {path}.")
             days.append(day)
-            grids.append(grid)
+            grids.append(np.minimum(grid, STATE_COUNT - 1) if magic == LEGACY_MAGIC else grid)
 
         if stream.read(1):
             raise ValueError(f"Unexpected trailing data in {path}.")
